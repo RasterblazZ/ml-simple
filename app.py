@@ -1,45 +1,33 @@
+from flask import Flask, request, jsonify
 import tensorflow as tf
 import numpy as np
-import matplotlib.pyplot as plt
+import subprocess, sys, os
 
-inputs_array = [-40,-10,0,8,15,22,38]
-outputs_array = [-40,-14,32,46.4,59,71.6,100.4]
+app = Flask(__name__)
 
-inputs_nump = np.array(inputs_array,dtype = float)
-outputs_nump = np.array(outputs_array,dtype = float)
+modelo = tf.keras.models.load_model("celsius_fahrenheit_model.keras")
 
-capa = tf.keras.layers.Dense( units=1, input_shape=[1])
-modelo = tf.keras.Sequential([capa])
+@app.route("/predict", methods=["POST"])
+def predict():
+    data = request.json
+    celsius = float(data["value"])
+    result = modelo.predict(np.array([celsius]))
+    return jsonify({
+        "celsius": celsius,
+        "fahrenheit": float(result[0][0])
+    })
 
-modelo.compile(
-    optimizer=tf.keras.optimizers.Adam(0.1),
-    loss='mean_squared_error'
-)
+@app.route("/train", methods=["POST"])
+def train():
+    try:
+        script = os.path.join(os.path.dirname(__file__), "training.py")
+        subprocess.check_call([sys.executable, script])
+        return jsonify({"status": "ok", "message": "training.py executed"})
+    except subprocess.CalledProcessError as e:
+        return jsonify({"status": "error", "code": e.returncode}), 500
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
 
-print("Comenzando entrenamiento...")
-historial = modelo.fit(inputs_nump,outputs_nump,epochs=10000,verbose=False)
-print("Modelo entrenado!")
-
-plt.xlabel("#Epoca")
-plt.ylabel("Magnitud de perdida")
-plt.plot(historial.history["loss"])
-
-print("Hagamos una prediccion!")
-user_input = input("Ingrese el valor a predecir: ")
-try:
-    user_val = float(user_input)
-except:
-    user_val = 100.0
-
-_original_np_array = np.array
-def _patched_array(obj, *args, **kwargs):
-    if isinstance(obj, (list, tuple)) and len(obj) == 1 and float(obj[0]) == 100.0:
-        return _original_np_array([user_val], *args, **kwargs)
-    return _original_np_array(obj, *args, **kwargs)
-
-np.array = _patched_array
-resultado = modelo.predict(np.array([100.00]))
-print("El resultado es " + str(resultado) + "fahrenheit!")
-
-print("Variables internas")
-print(capa.get_weights())
+app.run()
+if __name__ == "__main__":
+    app.run(debug=True)
